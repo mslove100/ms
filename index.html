@@ -153,23 +153,25 @@
                 <!-- Backup & Restore Section -->
                 <div class="bg-white p-3.5 rounded-lg shadow-sm border border-slate-200 space-y-2">
                     <h2 class="font-jua text-xs text-gray-600">데이터 백업 & 불러오기</h2>
-                    <div class="flex items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-md px-2.5 py-2">
+                    <div id="backupFolderRow" class="flex items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-md px-2.5 py-2">
 
                         <span id="backupFolderLabel" class="text-gray-600 font-medium truncate">백업 폴더: 지정 안 됨</span>
 
                         <button onclick="pickBackupFolder()" class="shrink-0 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-jua text-[11px] rounded-md">폴더 지정</button>
 
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <button onclick="downloadBackup()" class="py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
-                            백업파일 저장
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="downloadBackup()" class="whitespace-nowrap py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
+                            백업 저장
                         </button>
                         <input type="file" id="backupFileInput" class="hidden" accept=".json" onchange="importBackup(event)">
-                        <button onclick="loadLatestBackup()" class="py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
+                        <button onclick="loadLatestBackup()" class="whitespace-nowrap py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
                             최신 불러오기
                         </button>
+                        <button onclick="document.getElementById('backupFileInput').click()" class="py-2 bg-white hover:bg-slate-50 active:scale-95 text-slate-700 border border-slate-300 font-jua text-xs rounded-md shadow-sm transition-all">
+                            백업폴더
+                        </button>
                     </div>
-                    <button onclick="document.getElementById('backupFileInput').click()" class="w-full text-[11px] text-gray-500 underline">다른 백업 파일 직접 고르기</button>
                     <p id="backupLastTime" class="text-[10px] text-gray-400 text-center"></p>
                 </div>
 
@@ -183,10 +185,10 @@
                 <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 text-center space-y-3">
                     <h2 class="font-jua text-base text-slate-900">칭찬 포인트 (10개 목표)</h2>
                     
-                    <div class="flex justify-center items-center gap-4 text-xs bg-slate-50 py-2 px-3 rounded-md border border-slate-200 font-bold">
-                        <div>오늘 받은 포인트: <span id="todayStickerCount" class="text-blue-600 text-sm font-jua">0개</span></div>
+                    <div class="flex justify-center items-center gap-3 text-xs bg-slate-50 py-2 px-3 rounded-md border border-slate-200 font-bold whitespace-nowrap">
+                        <div>오늘 <span id="todayStickerCount" class="text-blue-600 text-sm font-jua">0개</span></div>
                         <div class="text-gray-300">|</div>
-                        <div>전체 포인트: <span id="totalStickerCount" class="text-blue-600 text-sm font-jua">0개</span> / 10개</div>
+                        <div>전체 <span id="totalStickerCount" class="text-blue-600 text-sm font-jua">0개</span> / 10개</div>
                     </div>
 
                     <div id="stickerBoard" class="grid grid-cols-5 gap-2 pt-1">
@@ -298,8 +300,8 @@
                 <div id="subjectManageBox" class="hidden bg-white p-4 rounded-lg shadow-sm border border-slate-200 space-y-3">
                     <h3 class="font-jua text-sm text-slate-900">나의 학습 미션 과목 관리</h3>
                     <div class="flex gap-2">
-                        <input type="text" id="newSubjectInput" placeholder="추가할 미션 (예: 영어 단어 10개, 독서 30분)" class="flex-1 p-2 border border-slate-200 rounded-md font-medium focus:outline-none focus:border-blue-500 text-xs">
-                        <button onclick="addCustomSubject()" class="px-3 bg-blue-700 hover:bg-blue-700 text-white font-jua text-xs rounded-md shrink-0">
+                        <input type="text" id="newSubjectInput" placeholder="예: 수학 3장, 영어 단어 10개" class="flex-1 min-w-0 w-0 p-2 border border-slate-200 rounded-md font-medium focus:outline-none focus:border-blue-500 text-xs">
+                        <button onclick="addCustomSubject()" class="px-3 py-2 bg-blue-700 hover:bg-blue-700 text-white font-jua text-xs rounded-md shrink-0">
                             추가
                         </button>
                     </div>
@@ -1010,15 +1012,19 @@
         }
 
         function updateBackupLabels() {
+            const row = document.getElementById('backupFolderRow');
             const label = document.getElementById('backupFolderLabel');
-            if (label) {
-                if (!canPickFolder) label.innerText = '이 기기는 폴더 지정 불가 · 다운로드 폴더에 저장';
-                else label.innerText = backupDirHandle ? `백업 폴더: ${backupDirHandle.name}` : '백업 폴더: 지정 안 됨';
-            }
+            if (row) row.classList.toggle('hidden', !!backupDirHandle);   // 지정되면 숨김
+            if (label) label.innerText = canPickFolder ? '백업 폴더: 지정 안 됨' : '이 기기는 폴더 지정 불가 · 다운로드 폴더에 저장';
             const last = document.getElementById('backupLastTime');
+            if (!last) return;
             let t = null;
             try { t = localStorage.getItem('teen_lastBackup'); } catch (e) {}
-            if (last) last.innerText = t ? `마지막 백업: ${t}` : '';
+            let html = t ? `마지막 백업: ${t}` : '';
+            if (backupDirHandle) {
+                html += `${html ? ' · ' : ''}폴더: ${escapeHtml(backupDirHandle.name)} <button onclick="pickBackupFolder()" class="underline text-gray-500">변경</button>`;
+            }
+            last.innerHTML = html;
         }
 
         async function initBackupFolder() {
@@ -1335,7 +1341,7 @@
                 if (tx.date) {
                     const parts = tx.date.split('-');
                     if (parts.length === 3) {
-                        dateShort = `${parseInt(parts[1], 10)}월 ${parseInt(parts[2], 10)}일`;
+                        dateShort = `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}`;
                     } else {
                         dateShort = tx.date;
                     }
@@ -1343,7 +1349,7 @@
                 const isIncome = tx.type === 'income';
                 html += `
                     <tr class="hover:bg-slate-50/50">
-                        <td class="py-2 px-1 text-[11px] text-gray-500">${dateShort}</td>
+                        <td class="py-2 px-1 text-[11px] text-gray-500 whitespace-nowrap">${dateShort}</td>
                         <td class="py-2 px-1 font-jua ${isIncome ? 'text-emerald-600' : 'text-red-500'}">${isIncome ? '수입' : '지출'}</td>
                         <td class="py-2 px-1 text-gray-800 font-medium truncate max-w-[70px]">${tx.name}</td>
                         <td class="py-2 px-1 font-bold ${isIncome ? 'text-emerald-600' : 'text-red-600'}">${isIncome ? '+' : '-'}${tx.amount.toLocaleString()}</td>
@@ -1358,9 +1364,9 @@
             if (carryOver !== 0) {
                 html += `
                     <tr class="bg-slate-50">
-                        <td class="py-2 px-1 text-[11px] text-gray-500">1일</td>
+                        <td class="py-2 px-1 text-[11px] text-gray-500 whitespace-nowrap">${currentMonth}/1</td>
                         <td class="py-2 px-1 font-jua text-gray-600">이월</td>
-                        <td class="py-2 px-1 text-gray-800 font-medium">지난달 잔액</td>
+                        <td class="py-2 px-1 text-gray-800 font-medium whitespace-nowrap">이월금</td>
                         <td class="py-2 px-1 font-bold text-gray-700">${carryOver.toLocaleString()}</td>
                         <td class="py-2 px-1 font-jua text-gray-700">${carryOver.toLocaleString()}</td>
                         <td></td>

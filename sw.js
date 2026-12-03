@@ -2,7 +2,7 @@
 // 앱을 고친 뒤 다시 올릴 때는 아래 버전 숫자를 하나 올려 주세요. (v1 → v2)
 // 같은 GitHub 계정의 다른 앱 저장본은 지우지 않도록 이름 앞부분(접두어)으로 구분합니다.
 const CACHE_PREFIX = 'pocket-money-teen-';
-const CACHE_NAME = CACHE_PREFIX + 'v4';
+const CACHE_NAME = CACHE_PREFIX + 'v5';
 
 // 처음 설치할 때 미리 저장해 둘 내 파일들 (오프라인용)
 const CORE_FILES = [
