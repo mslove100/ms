@@ -89,6 +89,7 @@
                 <div class="bg-white p-4 rounded-lg text-left border border-slate-200">
                     <span class="text-xs font-medium text-slate-500">이번 달 잔액</span>
                     <div id="totalBalance" class="font-jua text-3xl text-slate-900 mt-1 tracking-tight">0원</div>
+                        <div id="carryOverInfo" class="text-[11px] text-gray-500 mt-1"></div>
                 </div>
 
                 <!-- Transaction Input Form -->
@@ -152,15 +153,24 @@
                 <!-- Backup & Restore Section -->
                 <div class="bg-white p-3.5 rounded-lg shadow-sm border border-slate-200 space-y-2">
                     <h2 class="font-jua text-xs text-gray-600">데이터 백업 & 불러오기</h2>
+                    <div class="flex items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-md px-2.5 py-2">
+
+                        <span id="backupFolderLabel" class="text-gray-600 font-medium truncate">백업 폴더: 지정 안 됨</span>
+
+                        <button onclick="pickBackupFolder()" class="shrink-0 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-jua text-[11px] rounded-md">폴더 지정</button>
+
+                    </div>
                     <div class="grid grid-cols-2 gap-2">
                         <button onclick="downloadBackup()" class="py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
                             백업파일 저장
                         </button>
                         <input type="file" id="backupFileInput" class="hidden" accept=".json" onchange="importBackup(event)">
-                        <button onclick="document.getElementById('backupFileInput').click()" class="py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
-                            불러오기 (복원)
+                        <button onclick="loadLatestBackup()" class="py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-jua text-xs rounded-md shadow-sm transition-all">
+                            최신 불러오기
                         </button>
                     </div>
+                    <button onclick="document.getElementById('backupFileInput').click()" class="w-full text-[11px] text-gray-500 underline">다른 백업 파일 직접 고르기</button>
+                    <p id="backupLastTime" class="text-[10px] text-gray-400 text-center"></p>
                 </div>
 
             </section>
@@ -436,6 +446,7 @@
         function saveData() {
             try {
                 localStorage.setItem('pocketMoneyTeenDataV1', JSON.stringify(appData));
+                scheduleAutoBackup();
             } catch (e) {
                 console.error('Data save error', e);
                 alert('저장에 실패했어요 휴대폰 저장공간을 확인해 주세요.');
@@ -790,6 +801,67 @@
             renderWeeklyMissions();
         }
 
+        // ================= 주간 미션: 쪽수 자동 더하기 =================
+        // 과목 이름에 '3장'이 있으면 하루 6쪽(1장=2쪽), '10쪽'이면 10쪽. 직접 정할 수도 있음
+        function getSubjectStep(sub) {
+            if (!sub) return null;
+            if (Number(sub.step) > 0) return Number(sub.step);
+            const jang = String(sub.name).match(/(\d+)\s*장/);
+            if (jang) return Number(jang[1]) * 2;
+            const page = String(sub.name).match(/(\d+)\s*(쪽|p|페이지)/i);
+            if (page) return Number(page[1]);
+            return null;
+        }
+
+        function setSubjectStep(subId) {
+            const sub = (appData.weeklySubjects || []).find(x => String(x.id) === String(subId));
+            if (!sub) return null;
+            const cur = getSubjectStep(sub) || '';
+            const v = prompt(`'${sub.name}' 하루에 몇 쪽씩 하나요? (숫자만)`, cur);
+            if (v === null) return null;
+            const n = parseInt(v, 10);
+            if (!(n > 0)) { alert('1 이상의 숫자를 입력해 주세요.'); return null; }
+            sub.step = n;
+            saveData();
+            renderWeeklyMissions();
+            return n;
+        }
+
+        // 바로 앞에 적힌 쪽수 찾기 (이전 요일 → 이전 주차 → 이전 달 순서)
+        function findPrevPage(cardId, dayKey, subId) {
+            const days = ['mon', 'tue', 'wed', 'thu', 'fri'];
+            const months = Object.keys(appData.weeklyMissions || {}).sort();
+            const seq = [];
+            months.forEach(ym => (appData.weeklyMissions[ym] || []).forEach(card => days.forEach(d => seq.push({ card, d }))));
+            const idx = seq.findIndex(x => String(x.card.id) === String(cardId) && x.d === dayKey);
+            for (let i = idx - 1; i >= 0; i--) {
+                const t = seq[i].card.days && seq[i].card.days[seq[i].d] && seq[i].card.days[seq[i].d][subId];
+                const text = t && typeof t === 'object' ? String(t.pages || '') : '';
+                const nums = text.match(/\d+/g);
+                if (nums) return { last: Number(nums[nums.length - 1]), isRange: nums.length >= 2 };
+            }
+            return null;
+        }
+
+        function autoFillPage(cardId, dayKey, subId) {
+            const sub = (appData.weeklySubjects || []).find(x => String(x.id) === String(subId));
+            let step = getSubjectStep(sub);
+            if (!step) { step = setSubjectStep(subId); if (!step) return; }
+            const prev = findPrevPage(cardId, dayKey, subId);
+            let value;
+            if (prev) {
+                // '7~12'처럼 적었으면 '13~18', '12'처럼 적었으면 '18'
+                value = prev.isRange ? `${prev.last + 1}~${prev.last + step}` : `${prev.last + step}`;
+            } else {
+                const start = prompt(`'${sub.name}' 첫 기록이에요. 시작 쪽을 입력해 주세요.`, '1');
+                if (start === null) return;
+                const n = parseInt(start, 10);
+                if (!(n > 0)) { alert('숫자를 입력해 주세요.'); return; }
+                value = `${n}~${n + step - 1}`;
+            }
+            updateWeeklyPageInput(cardId, dayKey, subId, value);
+        }
+
         function addWeeklyCard() {
             const ymKey = getYearMonthKey(currentYear, currentMonth);
             if (!appData.weeklyMissions) appData.weeklyMissions = {};
@@ -896,15 +968,173 @@
         }
 
         // 백업 & 복원
-        function downloadBackup() {
-            const ymStr = new Date().toISOString().slice(0, 10);
-            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appData, null, 2));
-            const downloadAnchor = document.createElement('a');
-            downloadAnchor.setAttribute("href", dataStr);
-            downloadAnchor.setAttribute("download", `용돈기록_${ymStr}.json`);
-            document.body.appendChild(downloadAnchor);
-            downloadAnchor.click();
-            downloadAnchor.remove();
+        // ================= 백업 (폴더 지정 · 자동 저장) =================
+        // 저장 파일: 용돈_최신.json (항상 덮어씀) + 용돈_yy-mm-dd.json (날짜별)
+        const BACKUP_LATEST = '용돈_최신.json';
+        const BACKUP_DB = 'pocketMoneyBackup_teen';
+        const canPickFolder = 'showDirectoryPicker' in window;
+        let backupDirHandle = null;
+        let autoBackupTimer = null;
+
+        // 폴더 정보는 IndexedDB에 기억 (앱을 껐다 켜도 유지)
+        function openBackupDB() {
+            return new Promise((resolve, reject) => {
+                const req = indexedDB.open(BACKUP_DB, 1);
+                req.onupgradeneeded = () => req.result.createObjectStore('kv');
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+        async function backupDBGet(key) {
+            const db = await openBackupDB();
+            return new Promise((resolve, reject) => {
+                const r = db.transaction('kv').objectStore('kv').get(key);
+                r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+            });
+        }
+        async function backupDBSet(key, val) {
+            const db = await openBackupDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('kv', 'readwrite');
+                tx.objectStore('kv').put(val, key);
+                tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        function getDatedBackupName() {
+            const d = new Date();
+            const yy = String(d.getFullYear()).slice(2);
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            return `용돈_${yy}-${mm}-${dd}.json`;
+        }
+
+        function updateBackupLabels() {
+            const label = document.getElementById('backupFolderLabel');
+            if (label) {
+                if (!canPickFolder) label.innerText = '이 기기는 폴더 지정 불가 · 다운로드 폴더에 저장';
+                else label.innerText = backupDirHandle ? `백업 폴더: ${backupDirHandle.name}` : '백업 폴더: 지정 안 됨';
+            }
+            const last = document.getElementById('backupLastTime');
+            let t = null;
+            try { t = localStorage.getItem('teen_lastBackup'); } catch (e) {}
+            if (last) last.innerText = t ? `마지막 백업: ${t}` : '';
+        }
+
+        async function initBackupFolder() {
+            if (canPickFolder) {
+                try { backupDirHandle = (await backupDBGet('dir')) || null; } catch (e) { console.warn('[백업] 폴더 정보 읽기 실패', e); }
+            }
+            updateBackupLabels();
+        }
+
+        async function hasFolderPermission(ask) {
+            if (!backupDirHandle) return false;
+            const opt = { mode: 'readwrite' };
+            try {
+                if ((await backupDirHandle.queryPermission(opt)) === 'granted') return true;
+                if (!ask) return false;
+                return (await backupDirHandle.requestPermission(opt)) === 'granted';
+            } catch (e) { console.warn('[백업] 권한 확인 실패', e); return false; }
+        }
+
+        async function writeTextFile(dir, name, text) {
+            const fh = await dir.getFileHandle(name, { create: true });
+            const w = await fh.createWritable();
+            await w.write(text);
+            await w.close();
+        }
+
+        // 폴더에 두 파일 저장. ask=true면 필요할 때 권한을 물어봄
+        async function writeBackupFiles(ask) {
+            if (!(await hasFolderPermission(ask))) return false;
+            const text = JSON.stringify(appData, null, 2);
+            await writeTextFile(backupDirHandle, BACKUP_LATEST, text);
+            await writeTextFile(backupDirHandle, getDatedBackupName(), text);
+            const now = new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+            try { localStorage.setItem('teen_lastBackup', now); } catch (e) {}
+            updateBackupLabels();
+            return true;
+        }
+
+        async function pickBackupFolder() {
+            if (!canPickFolder) {
+                showCustomModal('폴더 지정 안내', '이 기기(아이폰·일부 브라우저)는 폴더 지정을 지원하지 않아요. 백업 저장을 누르면 다운로드 폴더에 저장됩니다.');
+                return;
+            }
+            try {
+                const handle = await window.showDirectoryPicker({ id: 'pocketMoneyBackup', mode: 'readwrite' });
+                backupDirHandle = handle;
+                await backupDBSet('dir', handle);
+                await writeBackupFiles(true);
+                updateBackupLabels();
+                showCustomModal('폴더 지정 완료', `앞으로 "${handle.name}" 폴더에 자동으로 백업돼요.`);
+            } catch (e) {
+                if (e && e.name === 'AbortError') return; // 사용자가 취소
+                console.error(e);
+                showCustomModal('오류', '폴더를 지정하지 못했어요. 다른 폴더를 골라 주세요.');
+            }
+        }
+
+        // 기록이 바뀔 때마다 1.5초 뒤 조용히 자동 백업 (권한이 이미 있을 때만)
+        function scheduleAutoBackup() {
+            if (!backupDirHandle) return;
+            clearTimeout(autoBackupTimer);
+            autoBackupTimer = setTimeout(() => {
+                writeBackupFiles(false).catch(e => console.warn('[백업] 자동 저장 실패', e));
+            }, 1500);
+        }
+
+        function downloadFile(name, text) {
+            const blob = new Blob([text], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        }
+
+        async function downloadBackup() {
+            if (backupDirHandle) {
+                try {
+                    if (await writeBackupFiles(true)) {
+                        showCustomModal('백업 완료', `"${backupDirHandle.name}" 폴더에 ${BACKUP_LATEST} 와 ${getDatedBackupName()} 를 저장했어요.`);
+                        return;
+                    }
+                } catch (e) { console.error(e); }
+                showCustomModal('폴더 저장 실패', '폴더에 저장하지 못해서 다운로드 폴더로 저장할게요. 폴더를 다시 지정해 주세요.');
+            }
+            const text = JSON.stringify(appData, null, 2);
+            downloadFile(BACKUP_LATEST, text);
+            setTimeout(() => downloadFile(getDatedBackupName(), text), 600);
+        }
+
+        function applyBackupText(text) {
+            const parsed = JSON.parse(text);
+            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.transactions)) throw new Error('형식 오류');
+            appData = parsed;
+            saveData();
+            renderAll();
+        }
+
+        // 지정 폴더의 '용돈_최신.json'을 바로 불러오기 (폴더가 없으면 파일 고르기)
+        async function loadLatestBackup() {
+            if (!backupDirHandle || !(await hasFolderPermission(true))) {
+                document.getElementById('backupFileInput').click();
+                return;
+            }
+            try {
+                const fh = await backupDirHandle.getFileHandle(BACKUP_LATEST);
+                const file = await fh.getFile();
+                const when = new Date(file.lastModified).toLocaleString('ko-KR');
+                if (!confirm(`${BACKUP_LATEST} (${when} 저장)을 불러올까요?\n지금 앱의 기록은 이 파일 내용으로 바뀝니다.`)) return;
+                applyBackupText(await file.text());
+                showCustomModal('복원 성공', '최신 백업을 불러왔어요!');
+            } catch (e) {
+                console.error(e);
+                if (e && e.name === 'NotFoundError') showCustomModal('파일 없음', `지정 폴더에 ${BACKUP_LATEST} 파일이 없어요. 먼저 백업 저장을 해 주세요.`);
+                else showCustomModal('오류', '백업 파일을 읽지 못했어요.');
+            }
         }
 
         function importBackup(event) {
@@ -1075,7 +1305,11 @@
             
             const sortedAsc = [...currentMonthTxs].sort((a, b) => new Date(a.date) - new Date(b.date));
             
-            let runningBalance = 0;
+            // 지난달까지 남은 돈을 이번 달로 이월
+            const carryOver = appData.transactions
+                .filter(t => t.yearMonth && t.yearMonth < ymKey)
+                .reduce((sum, t) => sum + (t.type === 'income' ? Number(t.amount) : -Number(t.amount)), 0);
+            let runningBalance = carryOver;
             const txsWithBalance = sortedAsc.map(tx => {
                 if (tx.type === 'income') runningBalance += tx.amount;
                 else runningBalance -= tx.amount;
@@ -1083,11 +1317,13 @@
             });
 
             document.getElementById('totalBalance').innerText = `${runningBalance.toLocaleString()}원`;
+            const carryEl = document.getElementById('carryOverInfo');
+            if (carryEl) carryEl.innerText = carryOver !== 0 ? `지난달에서 넘어온 돈 ${carryOver.toLocaleString()}원 포함` : '';
 
             const sortedDesc = [...txsWithBalance].reverse();
             const tbody = document.getElementById('transTableBody');
 
-            if (sortedDesc.length === 0) {
+            if (sortedDesc.length === 0 && carryOver === 0) {
                 tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-gray-400">이번 달 기록된 내역이 없어요</td></tr>`;
                 return;
             }
@@ -1119,6 +1355,17 @@
                     </tr>
                 `;
             });
+            if (carryOver !== 0) {
+                html += `
+                    <tr class="bg-slate-50">
+                        <td class="py-2 px-1 text-[11px] text-gray-500">1일</td>
+                        <td class="py-2 px-1 font-jua text-gray-600">이월</td>
+                        <td class="py-2 px-1 text-gray-800 font-medium">지난달 잔액</td>
+                        <td class="py-2 px-1 font-bold text-gray-700">${carryOver.toLocaleString()}</td>
+                        <td class="py-2 px-1 font-jua text-gray-700">${carryOver.toLocaleString()}</td>
+                        <td></td>
+                    </tr>`;
+            }
             tbody.innerHTML = html;
         }
 
@@ -1181,6 +1428,7 @@
                     subHtml += `
                         <span class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 text-slate-800 font-bold px-2.5 py-1 rounded-md text-xs">
                             ${sub.name}
+                            <button type="button" onclick="setSubjectStep('${sub.id}')" class="text-[10px] text-blue-600 underline font-medium">${getSubjectStep(sub) ? '하루 ' + getSubjectStep(sub) + '쪽' : '쪽수 설정'}</button>
                             <button type="button" onclick="deleteCustomSubject(event, '${sub.id}')" class="text-red-500 hover:text-red-700 font-extrabold ml-1 px-1.5 py-0.5 rounded-md hover:bg-red-50 active:scale-90 transition-all cursor-pointer">✕</button>
                         </span>
                     `;
@@ -1237,6 +1485,7 @@
                                            placeholder="쪽수 입력" 
                                            onchange="updateWeeklyPageInput('${card.id}', '${d}', '${s.id}', this.value)"
                                            class="w-full text-[9px] p-1 border border-slate-200 rounded focus:outline-none focus:border-blue-500 bg-white/90 text-center text-gray-700 font-medium">
+                                    ${pageText ? '' : `<button type="button" onclick="autoFillPage('${card.id}', '${d}', '${s.id}')" class="w-full text-[9px] py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold">${getSubjectStep(s) ? '+' + getSubjectStep(s) + '쪽' : '자동'}</button>`}
                                 </div>
                             `;
                         });
@@ -1254,6 +1503,7 @@
         }
 
         window.onload = loadData;
+        window.addEventListener('load', () => { initBackupFolder(); });
         // 요일 선택 기본값을 오늘 요일로
         window.addEventListener('load', () => {
             const daySel = document.getElementById('dayTaskDay');
